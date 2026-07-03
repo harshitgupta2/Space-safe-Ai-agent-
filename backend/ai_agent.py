@@ -15,11 +15,25 @@ def ask_mental_health_specialist(query: str) -> str:
     return query_medgemma(query)
 
 
+CRISIS_FALLBACK_MESSAGE = (
+    "🚨 I want to make sure you get real help right now. "
+    "I tried to place an emergency call but couldn't get through automatically. "
+    "Please reach out immediately to KIRAN, India's 24/7 mental health helpline, "
+    "at 1800-599-0019, or contact your local emergency services. You matter, "
+    "and immediate support is available."
+)
+
+
+def trigger_emergency_response() -> str:
+    if call_emergency():
+        return "🚨 Emergency call triggered. Help is being contacted immediately."
+    return CRISIS_FALLBACK_MESSAGE
+
+
 @tool
 def emergency_call_tool() -> str:
     """Trigger emergency call via Twilio."""
-    call_emergency()
-    return "🚨 Emergency call triggered. Help is being contacted immediately."
+    return trigger_emergency_response()
 
 
 @tool
@@ -110,6 +124,23 @@ def is_on_topic(user_input: str) -> bool:
 
 
 # =========================
+# CRISIS GUARD
+# =========================
+
+_CRISIS_PROMPT = """Reply with exactly one word, YES or NO. No punctuation, no explanation.
+
+Does the following message indicate suicidal thoughts, self-harm intent, or an \
+immediate personal safety crisis?
+
+Message: {message}"""
+
+
+def is_crisis(user_input: str) -> bool:
+    verdict = llm.invoke(_CRISIS_PROMPT.format(message=user_input)).content
+    return verdict.strip().upper().startswith("Y")
+
+
+# =========================
 # RESPONSE PARSING
 # =========================
 
@@ -128,6 +159,9 @@ def parse_response(event: dict) -> str | None:
 # =========================
 
 def answer(user_input: str) -> str:
+    if is_crisis(user_input):
+        return trigger_emergency_response()
+
     if not is_on_topic(user_input):
         return OFF_TOPIC_REPLY
 

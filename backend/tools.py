@@ -51,13 +51,18 @@ def query_medgemma(prompt: str) -> str:
 from twilio.rest import Client
 from backend.config import TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER, EMERGENCY_CONTACT
 
-def call_emergency():
+def call_emergency() -> bool:
     client = Client(TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN)
-    call = client.calls.create(
-        to=EMERGENCY_CONTACT,
-        from_=TWILIO_FROM_NUMBER,
-        url="http://demo.twilio.com/docs/voice.xml"  # Can customize message
-    )
+    try:
+        client.calls.create(
+            to=EMERGENCY_CONTACT,
+            from_=TWILIO_FROM_NUMBER,
+            url="http://demo.twilio.com/docs/voice.xml"  # Can customize message
+        )
+        return True
+    except Exception as e:
+        print(f"Emergency call failed: {e}")
+        return False
 
 
 
