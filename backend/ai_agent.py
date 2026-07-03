@@ -96,8 +96,10 @@ OFF_TOPIC_REPLY = (
 
 _GUARD_PROMPT = """Reply with exactly one word, YES or NO. No punctuation, no explanation.
 
-Is the following message about mental health, emotional wellbeing, or related \
-support (e.g. therapists, coping strategies, crisis help)?
+Is the following message either:
+(a) about mental health, emotional wellbeing, or related support (e.g. therapists, \
+coping strategies, crisis help), or
+(b) a greeting or conversational opener (e.g. "hi", "hello", "how are you", "good morning")?
 
 Message: {message}"""
 
