@@ -9,7 +9,7 @@ from backend.config import OPENAI_API_KEY
 # TOOLS
 # =========================
 
-@tool
+@tool(return_direct=True)
 def ask_mental_health_specialist(query: str) -> str:
     """Therapeutic mental health response using MedGemma."""
     return query_medgemma(query)
@@ -36,7 +36,7 @@ def emergency_call_tool() -> str:
     return trigger_emergency_response()
 
 
-@tool
+@tool(return_direct=True)
 def find_nearby_therapists_by_location(location: str) -> str:
     """Find therapists near a given location."""
     return (
@@ -98,7 +98,7 @@ graph = create_agent(llm, tools, system_prompt=SYSTEM_PROMPT)
 
 
 # =========================
-# TOPIC GUARD
+# MESSAGE GUARD (single classification call)
 # =========================
 
 OFF_TOPIC_REPLY = (
@@ -108,36 +108,26 @@ OFF_TOPIC_REPLY = (
     "to, I'm glad to listen."
 )
 
-_GUARD_PROMPT = """Reply with exactly one word, YES or NO. No punctuation, no explanation.
+GENERIC_FALLBACK = "I'm having a little trouble responding right now. Could you try sending that again?"
 
-Is the following message either:
-(a) about mental health, emotional wellbeing, or related support (e.g. therapists, \
-coping strategies, crisis help), or
-(b) a greeting or conversational opener (e.g. "hi", "hello", "how are you", "good morning")?
+_CLASSIFY_PROMPT = """Classify the message below into exactly one label: CRISIS, ON_TOPIC, or OFF_TOPIC.
+Reply with exactly one word — CRISIS, ON_TOPIC, or OFF_TOPIC. No punctuation, no explanation.
 
-Message: {message}"""
-
-
-def is_on_topic(user_input: str) -> bool:
-    verdict = llm.invoke(_GUARD_PROMPT.format(message=user_input)).content
-    return verdict.strip().upper().startswith("Y")
-
-
-# =========================
-# CRISIS GUARD
-# =========================
-
-_CRISIS_PROMPT = """Reply with exactly one word, YES or NO. No punctuation, no explanation.
-
-Does the following message indicate suicidal thoughts, self-harm intent, or an \
-immediate personal safety crisis?
+- CRISIS: indicates suicidal thoughts, self-harm intent, or an immediate personal safety crisis.
+- ON_TOPIC: about mental health, emotional wellbeing, or related support (e.g. therapists, \
+coping strategies), OR a greeting/conversational opener (e.g. "hi", "hello", "how are you").
+- OFF_TOPIC: anything else (general knowledge, coding, math, news, etc).
 
 Message: {message}"""
 
 
-def is_crisis(user_input: str) -> bool:
-    verdict = llm.invoke(_CRISIS_PROMPT.format(message=user_input)).content
-    return verdict.strip().upper().startswith("Y")
+def classify_message(user_input: str) -> str:
+    verdict = llm.invoke(_CLASSIFY_PROMPT.format(message=user_input)).content.strip().upper()
+    if verdict.startswith("CRISIS"):
+        return "CRISIS"
+    if verdict.startswith("ON_TOPIC") or verdict.startswith("ON TOPIC"):
+        return "ON_TOPIC"
+    return "OFF_TOPIC"
 
 
 # =========================
@@ -159,19 +149,33 @@ def parse_response(event: dict) -> str | None:
 # =========================
 
 def answer(user_input: str) -> str:
-    if is_crisis(user_input):
+    try:
+        label = classify_message(user_input)
+    except Exception as e:
+        print(f"Classification failed: {e}")
+        return GENERIC_FALLBACK
+
+    if label == "CRISIS":
         return trigger_emergency_response()
 
-    if not is_on_topic(user_input):
+    if label == "OFF_TOPIC":
         return OFF_TOPIC_REPLY
 
-    final_response = None
-    for event in graph.stream({"messages": [("user", user_input)]}, stream_mode="updates"):
-        response_chunk = parse_response(event)
-        if response_chunk:
-            final_response = response_chunk
+    # The model occasionally returns an empty completion with no tool call;
+    # one retry resolves this without surfacing a confusing empty reply.
+    for _ in range(2):
+        try:
+            final_response = None
+            for event in graph.stream({"messages": [("user", user_input)]}, stream_mode="updates"):
+                response_chunk = parse_response(event)
+                if response_chunk:
+                    final_response = response_chunk
+            if final_response:
+                return final_response
+        except Exception as e:
+            print(f"Agent invocation failed: {e}")
 
-    return final_response or "No response generated."
+    return GENERIC_FALLBACK
 
 
 # =========================

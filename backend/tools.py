@@ -39,7 +39,7 @@ def query_medgemma(prompt: str) -> str:
             ],
             temperature=0.7,
             top_p=0.9,
-            max_tokens=100
+            max_tokens=250
         )
         return response.choices[0].message.content.strip()
     except Exception as e:
